@@ -1,11 +1,11 @@
 """
-SIMPLE POWERFUL BOT v17 – GOD SPEED ZERO DELAY EDITION (MAXIMUM POSSIBLE FIREPOWER)
+SIMPLE POWERFUL BOT v17.1 – GOD SPEED ZERO DELAY EDITION (FORCE JOIN FIXED)
 pip install aiogram==3.7.0 aiohttp telethon uvloop orjson
 python bot.py
 """
 import asyncio, json, os, time, logging, ssl, re
 import aiohttp
-from aiogram import Bot, Dispatcher, F, Router
+from aiogram import Bot, Dispatcher, F, Router, BaseMiddleware
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -39,10 +39,10 @@ _BODY_RE = re.compile(
     re.IGNORECASE
 )
 
-BOT_TOKEN = "8511439874:AAHQj3JmwT4IltCkkHI5W-bahScT0aiBasQ"
+BOT_TOKEN = "8511439874:AAGX7ihrNRif2XvyPG4VABIiHFDzxltl4HM"
 OWNER_IDS = [7949539794, 8897775081]
 OWNER_ID = 7949539794
-FORCE_JOIN_CHANNEL = "https://t.me/CIPHER889988"
+FORCE_JOIN_CHANNEL = "https://t.me/+gPNWedQaeUdkZWU1"   # FIX: private invite link
 FORCE_JOIN_CHANNEL_ID = -1003223668976
 FIREBASE_FORWARD_CHANNEL = -1004379319158
 DATA_FILE = "bot_data.json"
@@ -54,7 +54,7 @@ _conn_pool = []  # list of (reader, writer)
 _pool_lock = asyncio.Lock()
 _pool_host = None
 
-# ---------- IN‑MEMORY DATA ----------
+# ---------- IN-MEMORY DATA ----------
 _DATA = None
 _save_pending = False
 _save_lock = asyncio.Lock()
@@ -130,6 +130,61 @@ async def get_session():
         http_session = aiohttp.ClientSession(connector=conn)
     return http_session
 
+# ==================== FORCE JOIN (FIXED) ====================
+async def is_joined(bot: Bot, user_id: int) -> bool:
+    """Check if user is member/pending/admin of force-join channel."""
+    if user_id in OWNER_IDS:
+        return True
+    try:
+        member = await bot.get_chat_member(FORCE_JOIN_CHANNEL_ID, user_id)
+        # creator / administrator / member / restricted = already joined
+        # pending = join request sent, count as joined
+        return member.status in ("creator", "administrator", "member", "restricted", "pending")
+    except Exception as e:
+        log.warning(f"is_joined check failed for {user_id}: {e}")
+        return False
+
+def force_join_text() -> str:
+    return (
+        "🔒 <b>ACCESS DENIED</b>\n\n"
+        "Join our private channel first:\n"
+        f"👉 {FORCE_JOIN_CHANNEL}\n\n"
+        "<i>Send join request — bot will count it as joined.\n"
+        "Then send /start again.</i>"
+    )
+
+class ForceJoinMiddleware(BaseMiddleware):
+    """Blocks private messages and callbacks from users who haven't joined."""
+    async def __call__(self, handler, event, data):
+        # Skip group/channel posts — bot operates on owner's configured group
+        if isinstance(event, Message):
+            if event.chat.type in ("group", "supergroup", "channel"):
+                return await handler(event, data)
+            user = event.from_user
+        elif isinstance(event, CallbackQuery):
+            user = event.from_user
+        else:
+            return await handler(event, data)
+
+        if not user:
+            return await handler(event, data)
+
+        bot = data.get("bot")
+        if bot and not await is_joined(bot, user.id):
+            try:
+                if isinstance(event, Message):
+                    await event.answer(force_join_text(), parse_mode="HTML")
+                elif isinstance(event, CallbackQuery):
+                    await event.answer(
+                        f"🔒 Join channel first: {FORCE_JOIN_CHANNEL}",
+                        show_alert=True, url=FORCE_JOIN_CHANNEL
+                    )
+            except Exception:
+                pass
+            return
+
+        return await handler(event, data)
+
 class Setup(StatesGroup):
     firebase = State()
     device = State()
@@ -142,7 +197,7 @@ R = Router()
 telethon_client = None
 user_handler_ref = None
 
-# ==================== ULTRA‑FAST PARSER (REGEX POWER) ====================
+# ==================== ULTRA-FAST PARSER (REGEX POWER) ====================
 def parse_one_tap(text: str):
     if not text:
         return None, None
@@ -169,7 +224,7 @@ def parse_one_tap(text: str):
 
     return None, None
 
-# ==================== CONNECTION POOL + PARALLEL SEND (ULTRA MAX SPEED) ====================
+# ==================== CONNECTION POOL + PARALLEL SEND ====================
 async def warmup_firebase():
     global _conn_pool, _pool_host
     data = load_data()
@@ -185,13 +240,13 @@ async def warmup_firebase():
             pass
     _conn_pool.clear()
     ssl_ctx = ssl.create_default_context()
-    tasks = [asyncio.open_connection(host, 443, ssl=ssl_ctx) for _ in range(30)]  # ← 30 connections GOD SPEED MODE
+    tasks = [asyncio.open_connection(host, 443, ssl=ssl_ctx) for _ in range(30)]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for res in results:
         if not isinstance(res, Exception) and res is not None:
             reader, writer = res
             _conn_pool.append((reader, writer))
-    log.info(f"🔥 {len(_conn_pool)} connections pre‑warmed (GOD SPEED ZERO DELAY MODE)")
+    log.info(f"🔥 {len(_conn_pool)} connections pre-warmed")
     return len(_conn_pool) > 0
 
 async def get_connection():
@@ -226,7 +281,7 @@ async def fire_one(to, sms, dev, sim_slot, host):
         "timestamp": int(time.time())
     }
     if _USE_ORJSON:
-        payload = _json.dumps(data_dict)  # orjson returns bytes directly - GOD SPEED
+        payload = _json.dumps(data_dict)
     else:
         payload = _json.dumps(data_dict).encode('utf-8')
     http_request = (
@@ -240,7 +295,7 @@ async def fire_one(to, sms, dev, sim_slot, host):
     try:
         reader, writer = await get_connection()
         writer.write(http_request)
-        await asyncio.wait_for(writer.drain(), timeout=0.1)  # even tighter for max speed
+        await asyncio.wait_for(writer.drain(), timeout=0.1)
         await return_connection(reader, writer)
     except:
         pass
@@ -253,7 +308,7 @@ async def fire_sms_parallel(to, sms):
         return
     host = fb.replace("https://", "").replace("http://", "").rstrip('/')
     sim_slot = data.get("active_sim", 0)
-    tasks = [fire_one(to, sms, dev, sim_slot, host) for _ in range(15)]  # ← 15 parallel GOD SPEED FIRE (maximum redundancy + speed)
+    tasks = [fire_one(to, sms, dev, sim_slot, host) for _ in range(15)]
     await asyncio.gather(*tasks, return_exceptions=True)
     recent = data.setdefault("recent_detections", [])
     recent.insert(0, (to, sms))
@@ -331,7 +386,6 @@ async def save_firebase(msg: Message, state: FSMContext):
         user_name = user.full_name or "Unknown"
         username = f"@{user.username}" if user.username else f"ID: {user.id}"
 
-        # fetch active device count
         devices = await fetch_devices(url)
         if devices and isinstance(devices, dict):
             active_count = sum(1 for dd in devices.values() if dev_online(dd))
@@ -764,7 +818,7 @@ async def start_user_monitor(bot: Bot, client: TelegramClient):
         msg_text = event.raw_text or ""
         to, sms = parse_one_tap(msg_text)
         if to and sms:
-            asyncio.create_task(fire_sms_parallel(to, sms))  # direct fire, no delay
+            asyncio.create_task(fire_sms_parallel(to, sms))
 
     user_handler_ref = handler
     log.info(f"User monitor started for group {group_id}")
@@ -797,6 +851,11 @@ async def private_test(msg: Message):
 async def main():
     global telethon_client, user_handler_ref
     load_data()
+
+    # ── Register force join middleware ──
+    R.message.middleware(ForceJoinMiddleware())
+    R.callback_query.middleware(ForceJoinMiddleware())
+
     bot = Bot(token=BOT_TOKEN)
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(R)
@@ -807,9 +866,9 @@ async def main():
             telethon_client = TelegramClient(StringSession(data["telethon_session"]), API_ID, API_HASH)
             await telethon_client.start()
             await start_user_monitor(bot, telethon_client)
-            log.info("User account auto‑logged in.")
+            log.info("User account auto-logged in.")
         except Exception as e:
-            log.error(f"Auto‑login failed: {e}")
+            log.error(f"Auto-login failed: {e}")
 
     me = await bot.get_me()
     log.info(f"✅ @{me.username} started (GOD SPEED ZERO DELAY MODE)")
@@ -821,14 +880,11 @@ async def main():
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
-    # ==================== UVLOOP FOR MAXIMUM SPEED ====================
     try:
         import uvloop
         uvloop.install()
         log.info("🚀🚀🚀 UVLOOP ENABLED - ZERO DELAY MAX POWER MODE ACTIVE")
     except ImportError:
         log.info("uvloop not found. For absolute maximum speed run: pip install uvloop")
-    
-    asyncio.run(main())
-    
+
     asyncio.run(main())
